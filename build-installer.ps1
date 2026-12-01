@@ -503,7 +503,6 @@ try {
     )
     Add-Table LaunchCondition 'Condition Description' 's255 l255' Condition @(
         ,@('NOT ALLUSERS', 'This installer supports installation for the current Windows user only.')
-        ,@('Installed OR WindowsBuild >= 17763', 'Markdown Studio Standalone requires Windows 10 build 17763 or later.')
         ,@('Installed OR NOT NEWERPRODUCTFOUND', 'A later version of Markdown Studio Standalone is already installed.')
         ,@('Installed OR ((WEBVIEW2_MACHINE AND WEBVIEW2_MACHINE <> "0.0.0.0") OR (WEBVIEW2_USER AND WEBVIEW2_USER <> "0.0.0.0"))',
             'Install the Microsoft Edge WebView2 Evergreen Runtime, then retry Markdown Studio Standalone setup.')
