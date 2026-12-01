@@ -4,6 +4,7 @@ using System.IO;
 using System.Text.Json;
 using System.Threading.Tasks;
 using MarkdownStudio.Models;
+using MarkdownStudio.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
@@ -75,8 +76,8 @@ public sealed partial class EditorPaneControl : UserControl
 
     private async Task InitializeWebViewsAsync()
     {
-        await EditorView.EnsureCoreWebView2Async();
-        await PreviewView.EnsureCoreWebView2Async();
+        await WebViewInitialization.EnsureAsync(EditorView);
+        await WebViewInitialization.EnsureAsync(PreviewView);
 
         var webRoot = Path.Combine(AppContext.BaseDirectory, "Web");
 

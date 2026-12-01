@@ -91,24 +91,22 @@ public sealed partial class MainWindow : Window
     private const string SampleSeededKey = "sampleSeeded.v1";
 
     // On the user's first launch, copy the bundled docs/Sample.md from the
-    // MSIX install directory into ApplicationData.LocalFolder (which is
-    // writable, unlike the install directory), and add it to the MRU so the
+    // install directory into the writable app data folder and add it to the MRU so the
     // Welcome page shows a friendly starting point. Idempotent across runs.
     private async Task SeedSampleIfFirstRunAsync()
     {
-        var values = Windows.Storage.ApplicationData.Current.LocalSettings.Values;
-        if (values[SampleSeededKey] is bool seeded && seeded) return;
+        if (AppStorage.TryGetValue<bool>(SampleSeededKey, out var seeded) && seeded) return;
 
         try
         {
             var bundled = Path.Combine(AppContext.BaseDirectory, "Samples", "Sample.md");
             if (!File.Exists(bundled))
             {
-                values[SampleSeededKey] = true;
                 return;
             }
 
-            var localFolder = Windows.Storage.ApplicationData.Current.LocalFolder.Path;
+            var localFolder = AppStorage.LocalFolder;
+            if (AppStorage.IsStandalone) Directory.CreateDirectory(localFolder);
             var dest = Path.Combine(localFolder, "Welcome to Markdown Studio.md");
             if (!File.Exists(dest))
             {
@@ -124,7 +122,7 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
-            values[SampleSeededKey] = true;
+            AppStorage.SetValue(SampleSeededKey, true);
         }
     }
 
@@ -133,13 +131,13 @@ public sealed partial class MainWindow : Window
         // Default to Preview on first launch — this is a reader-first app
         // (markdown viewing being the primary use case, editing secondary).
         // Once the user picks a different mode it's persisted and that wins.
-        var raw = Windows.Storage.ApplicationData.Current.LocalSettings.Values[ViewModeKey] as string;
+        AppStorage.TryGetValue<string>(ViewModeKey, out var raw);
         return Enum.TryParse<EditorMode>(raw, out var m) ? m : EditorMode.Preview;
     }
 
     private static void SaveMode(EditorMode mode)
     {
-        Windows.Storage.ApplicationData.Current.LocalSettings.Values[ViewModeKey] = mode.ToString();
+        AppStorage.SetValue(ViewModeKey, mode.ToString());
     }
 
     private void WireUpViews()

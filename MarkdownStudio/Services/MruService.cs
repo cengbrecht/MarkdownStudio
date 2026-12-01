@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using MarkdownStudio.Models;
-using Windows.Storage;
 
 namespace MarkdownStudio.Services;
 
@@ -26,7 +25,7 @@ public sealed class MruService
     {
         try
         {
-            if (ApplicationData.Current.LocalSettings.Values[SettingsKey] is string raw &&
+            if (AppStorage.TryGetValue<string>(SettingsKey, out var raw) &&
                 !string.IsNullOrEmpty(raw))
             {
                 return JsonSerializer.Deserialize<List<MruEntry>>(raw) ?? new();
@@ -40,7 +39,7 @@ public sealed class MruService
     {
         try
         {
-            ApplicationData.Current.LocalSettings.Values[SettingsKey] = JsonSerializer.Serialize(_entries);
+            AppStorage.SetValue(SettingsKey, JsonSerializer.Serialize(_entries));
         }
         catch (Exception ex)
         {

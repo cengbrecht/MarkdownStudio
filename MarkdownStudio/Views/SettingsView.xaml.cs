@@ -69,7 +69,7 @@ public sealed partial class SettingsView : UserControl
 
     private async Task InitializeWebViewAsync()
     {
-        await EditorWebView.EnsureCoreWebView2Async();
+        await WebViewInitialization.EnsureAsync(EditorWebView);
 
         var webRoot = Path.Combine(AppContext.BaseDirectory, "Web");
         EditorWebView.CoreWebView2.SetVirtualHostNameToFolderMapping(
