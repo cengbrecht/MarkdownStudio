@@ -1,7 +1,6 @@
 using System;
 using MarkdownStudio.Models;
 using Microsoft.UI.Xaml;
-using Windows.Storage;
 using Windows.UI.ViewManagement;
 
 namespace MarkdownStudio.Services;
@@ -17,7 +16,7 @@ public sealed class AppThemeService
 
     public AppThemeService()
     {
-        var stored = ApplicationData.Current.LocalSettings.Values[ThemeKey] as string;
+        AppStorage.TryGetValue<string>(ThemeKey, out var stored);
         _selected = string.IsNullOrEmpty(stored) ? AppThemes.System : AppThemes.ById(stored);
 
         _ui.ColorValuesChanged += (_, _) =>
@@ -66,7 +65,7 @@ public sealed class AppThemeService
     {
         if (_selected.Id == theme.Id) return;
         _selected = theme;
-        ApplicationData.Current.LocalSettings.Values[ThemeKey] = theme.Id;
+        AppStorage.SetValue(ThemeKey, theme.Id);
         Changed?.Invoke(theme);
     }
 }

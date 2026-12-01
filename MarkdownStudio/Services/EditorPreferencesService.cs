@@ -1,6 +1,5 @@
 using System;
 using MarkdownStudio.Models;
-using Windows.Storage;
 
 namespace MarkdownStudio.Services;
 
@@ -32,19 +31,27 @@ public sealed class EditorPreferencesService
 
     private static EditorPreferences Load()
     {
-        var values = ApplicationData.Current.LocalSettings.Values;
         var prefs = new EditorPreferences();
 
-        if (values[FontPresetKey]     is string id   && !string.IsNullOrEmpty(id)) prefs.FontPresetId   = id;
-        if (values[FontSizeKey]       is int    size && size > 0)                  prefs.FontSize       = Clamp(size, 10, 28);
-        if (values[TabSizeKey]        is int    tab  && tab  > 0)                  prefs.TabSize        = Clamp(tab,  1, 8);
-        if (values[ShowWhitespaceKey] is bool   ws)                                prefs.ShowWhitespace = ws;
+        if (AppStorage.TryGetValue<string>(FontPresetKey, out var fontId) && !string.IsNullOrEmpty(fontId))
+            prefs.FontPresetId = fontId;
+        if (AppStorage.TryGetValue<int>(FontSizeKey, out var size) && size > 0)
+            prefs.FontSize = Clamp(size, 10, 28);
+        if (AppStorage.TryGetValue<int>(TabSizeKey, out var tab) && tab > 0)
+            prefs.TabSize = Clamp(tab, 1, 8);
+        if (AppStorage.TryGetValue<bool>(ShowWhitespaceKey, out var showWhitespace))
+            prefs.ShowWhitespace = showWhitespace;
 
-        if (values[PreviewFontKey]       is string pfId && !string.IsNullOrEmpty(pfId)) prefs.PreviewFontPresetId = pfId;
-        if (values[PreviewSizeKey]       is int    ps   && ps > 0)                      prefs.PreviewFontSize     = Clamp(ps,  13, 22);
-        if (values[PreviewLineHeightKey] is double plh  && plh > 0)                     prefs.PreviewLineHeight   = ClampD(plh, 1.3, 2.2);
-        if (values[PreviewWidthKey]      is string pwId && !string.IsNullOrEmpty(pwId)) prefs.PreviewWidthId      = pwId;
-        if (values[PreviewHeadingKey]    is string phId && !string.IsNullOrEmpty(phId)) prefs.PreviewHeadingId    = phId;
+        if (AppStorage.TryGetValue<string>(PreviewFontKey, out var previewFontId) && !string.IsNullOrEmpty(previewFontId))
+            prefs.PreviewFontPresetId = previewFontId;
+        if (AppStorage.TryGetValue<int>(PreviewSizeKey, out var previewSize) && previewSize > 0)
+            prefs.PreviewFontSize = Clamp(previewSize, 13, 22);
+        if (AppStorage.TryGetValue<double>(PreviewLineHeightKey, out var lineHeight) && lineHeight > 0)
+            prefs.PreviewLineHeight = ClampD(lineHeight, 1.3, 2.2);
+        if (AppStorage.TryGetValue<string>(PreviewWidthKey, out var widthId) && !string.IsNullOrEmpty(widthId))
+            prefs.PreviewWidthId = widthId;
+        if (AppStorage.TryGetValue<string>(PreviewHeadingKey, out var headingId) && !string.IsNullOrEmpty(headingId))
+            prefs.PreviewHeadingId = headingId;
 
         return prefs;
     }
@@ -55,7 +62,7 @@ public sealed class EditorPreferencesService
     {
         if (_prefs.FontPresetId == id) return;
         _prefs.FontPresetId = id;
-        ApplicationData.Current.LocalSettings.Values[FontPresetKey] = id;
+        AppStorage.SetValue(FontPresetKey, id);
         Changed?.Invoke(_prefs);
     }
 
@@ -64,7 +71,7 @@ public sealed class EditorPreferencesService
         size = Clamp(size, 10, 28);
         if (_prefs.FontSize == size) return;
         _prefs.FontSize = size;
-        ApplicationData.Current.LocalSettings.Values[FontSizeKey] = size;
+        AppStorage.SetValue(FontSizeKey, size);
         Changed?.Invoke(_prefs);
     }
 
@@ -73,7 +80,7 @@ public sealed class EditorPreferencesService
         tab = Clamp(tab, 1, 8);
         if (_prefs.TabSize == tab) return;
         _prefs.TabSize = tab;
-        ApplicationData.Current.LocalSettings.Values[TabSizeKey] = tab;
+        AppStorage.SetValue(TabSizeKey, tab);
         Changed?.Invoke(_prefs);
     }
 
@@ -81,7 +88,7 @@ public sealed class EditorPreferencesService
     {
         if (_prefs.ShowWhitespace == show) return;
         _prefs.ShowWhitespace = show;
-        ApplicationData.Current.LocalSettings.Values[ShowWhitespaceKey] = show;
+        AppStorage.SetValue(ShowWhitespaceKey, show);
         Changed?.Invoke(_prefs);
     }
 
@@ -91,7 +98,7 @@ public sealed class EditorPreferencesService
     {
         if (_prefs.PreviewFontPresetId == id) return;
         _prefs.PreviewFontPresetId = id;
-        ApplicationData.Current.LocalSettings.Values[PreviewFontKey] = id;
+        AppStorage.SetValue(PreviewFontKey, id);
         Changed?.Invoke(_prefs);
     }
 
@@ -100,7 +107,7 @@ public sealed class EditorPreferencesService
         size = Clamp(size, 13, 22);
         if (_prefs.PreviewFontSize == size) return;
         _prefs.PreviewFontSize = size;
-        ApplicationData.Current.LocalSettings.Values[PreviewSizeKey] = size;
+        AppStorage.SetValue(PreviewSizeKey, size);
         Changed?.Invoke(_prefs);
     }
 
@@ -109,7 +116,7 @@ public sealed class EditorPreferencesService
         lh = ClampD(lh, 1.3, 2.2);
         if (Math.Abs(_prefs.PreviewLineHeight - lh) < 0.001) return;
         _prefs.PreviewLineHeight = lh;
-        ApplicationData.Current.LocalSettings.Values[PreviewLineHeightKey] = lh;
+        AppStorage.SetValue(PreviewLineHeightKey, lh);
         Changed?.Invoke(_prefs);
     }
 
@@ -117,7 +124,7 @@ public sealed class EditorPreferencesService
     {
         if (_prefs.PreviewWidthId == id) return;
         _prefs.PreviewWidthId = id;
-        ApplicationData.Current.LocalSettings.Values[PreviewWidthKey] = id;
+        AppStorage.SetValue(PreviewWidthKey, id);
         Changed?.Invoke(_prefs);
     }
 
@@ -125,7 +132,7 @@ public sealed class EditorPreferencesService
     {
         if (_prefs.PreviewHeadingId == id) return;
         _prefs.PreviewHeadingId = id;
-        ApplicationData.Current.LocalSettings.Values[PreviewHeadingKey] = id;
+        AppStorage.SetValue(PreviewHeadingKey, id);
         Changed?.Invoke(_prefs);
     }
 

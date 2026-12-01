@@ -92,6 +92,14 @@ $appId = (Get-AppxPackageManifest $pkg.PackageFullName).Package.Applications.App
 Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!$appId"
 ```
 
+### Opening documents in the standalone x64 build
+
+Pass absolute paths to the extracted executable. Quote paths containing spaces. The launcher accepts `.md`, `.markdown`, `.mdown`, `.mkd`, and `.mdx`. It reports relative paths and unsupported arguments and continues opening any supported documents in the same request.
+
+```powershell
+& 'C:\Apps\MarkdownStudio\MarkdownStudio.exe' 'C:\Notes\First draft.md' 'C:\Notes\Résumé.markdown'
+```
+
 ---
 
 ## Roadmap

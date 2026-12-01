@@ -69,7 +69,7 @@ public sealed partial class PreviewSettingsView : UserControl
 
     private async Task InitializeWebViewAsync()
     {
-        await PreviewWebView.EnsureCoreWebView2Async();
+        await WebViewInitialization.EnsureAsync(PreviewWebView);
 
         var webRoot = Path.Combine(AppContext.BaseDirectory, "Web");
         PreviewWebView.CoreWebView2.SetVirtualHostNameToFolderMapping(
