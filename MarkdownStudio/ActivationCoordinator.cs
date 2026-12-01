@@ -28,13 +28,13 @@ internal sealed class ActivationCoordinator : IDisposable
     private bool _draining;
     private bool _closing;
 
-    private sealed record Request(IReadOnlyList<string> Paths, bool HasUnsupportedFiles);
+    private sealed record Request(IReadOnlyList<string> Paths, string? Warning);
 
     internal bool BecomePrimaryOrForward()
     {
         var arguments = _current.GetActivatedEventArgs();
         var cold = ReadRequest(arguments);
-        if (cold.Paths.Count != 0 || cold.HasUnsupportedFiles)
+        if (cold.Paths.Count != 0 || cold.Warning is not null)
             Enqueue(cold);
         _current.Activated += OnActivated;
 
@@ -188,7 +188,7 @@ internal sealed class ActivationCoordinator : IDisposable
             try
             {
                 var request = await queued;
-                await window.OpenActivationAsync(request.Paths, request.HasUnsupportedFiles);
+                await window.OpenActivationAsync(request.Paths, request.Warning);
             }
             catch (Exception ex)
             {
@@ -208,16 +208,16 @@ internal sealed class ActivationCoordinator : IDisposable
                 arguments.Data is ILaunchActivatedEventArgs launch)
             {
                 var paths = new List<string>();
-                var unsupported = ReadStandaloneLaunchPaths(launch.Arguments, paths);
-                return new Request(paths, unsupported);
+                var warning = ReadStandaloneLaunchPaths(launch.Arguments, paths);
+                return new Request(paths, warning);
             }
 
-            return new Request(Array.Empty<string>(), false);
+            return new Request(Array.Empty<string>(), null);
         }
         catch (Exception ex)
         {
             Trace.TraceWarning($"Markdown Studio could not read a file activation: {ex.Message}");
-            return new Request(Array.Empty<string>(), true);
+            return new Request(Array.Empty<string>(), UnsupportedFileWarning(null));
         }
     }
 
@@ -230,14 +230,14 @@ internal sealed class ActivationCoordinator : IDisposable
         catch (Exception ex)
         {
             Trace.TraceWarning($"Markdown Studio could not read dropped files: {ex.Message}");
-            return new Request(Array.Empty<string>(), true);
+            return new Request(Array.Empty<string>(), UnsupportedFileWarning(null));
         }
     }
 
     private static Request ReadFiles(IEnumerable<object> items)
     {
         var paths = new List<string>();
-        var unsupported = false;
+        string? warning = null;
         try
         {
             foreach (var item in items)
@@ -251,31 +251,39 @@ internal sealed class ActivationCoordinator : IDisposable
                 if (path is not null && IsSupportedFile(path))
                     paths.Add(path);
                 else
-                    unsupported = true;
+                {
+                    var fileName = item is IStorageItem storageItem ? storageItem.Name : Path.GetFileName(path);
+                    warning = UnsupportedFileWarning(fileName, warning);
+                }
             }
         }
         catch (Exception ex)
         {
             Trace.TraceWarning($"Markdown Studio could not read the supplied file objects: {ex.Message}");
-            unsupported = true;
+            warning ??= UnsupportedFileWarning(null);
         }
 
-        return new Request(paths, unsupported);
+        return new Request(paths, warning);
     }
 
-    private static bool ReadStandaloneLaunchPaths(string commandLine, List<string> paths)
+    private static string UnsupportedFileWarning(string? fileName, string? previousWarning = null) =>
+        string.IsNullOrEmpty(fileName)
+            ? previousWarning ?? "Couldn't open an unsupported file."
+            : $"Couldn't open {fileName}: unsupported file type.";
+
+    private static string? ReadStandaloneLaunchPaths(string commandLine, List<string> paths)
     {
         if (string.IsNullOrWhiteSpace(commandLine))
-            return false;
+            return null;
 
         // The unpackaged SDK launch payload preserves the sender's command
         // line. Parse it using Windows quoting rules instead of splitting on
         // spaces or reading the receiving process's command line.
         var arguments = CommandLineToArgvW(commandLine.TrimStart(), out var count);
         if (arguments == nint.Zero)
-            return true;
+            return UnsupportedFileWarning(null);
 
-        var unsupported = false;
+        string? warning = null;
         try
         {
             for (var index = 0; index < count; index++)
@@ -289,7 +297,10 @@ internal sealed class ActivationCoordinator : IDisposable
                 if (IsSupportedFile(argument))
                     paths.Add(argument);
                 else
-                    unsupported = true;
+                {
+                    var fileName = Path.IsPathFullyQualified(argument) ? Path.GetFileName(argument) : null;
+                    warning = UnsupportedFileWarning(fileName, warning);
+                }
             }
         }
         finally
@@ -297,7 +308,7 @@ internal sealed class ActivationCoordinator : IDisposable
             _ = LocalFree(arguments);
         }
 
-        return unsupported;
+        return warning;
     }
 
     private static bool IsOwnExecutableArgument(string argument)

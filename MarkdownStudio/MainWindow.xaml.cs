@@ -484,20 +484,35 @@ public sealed partial class MainWindow : Window
         if (path is not null) await OpenFileFromPathAsync(path);
     }
 
-    internal async Task OpenActivationAsync(IReadOnlyList<string> paths, bool hasUnsupportedFiles)
+    internal async Task OpenActivationAsync(IReadOnlyList<string> paths, string? warning)
     {
+        var previousStatus = StatusText.Text;
         if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
             presenter.Restore(true);
         Activate();
 
-        if (hasUnsupportedFiles)
-            StatusText.Text = "Couldn't open an unsupported file.";
-
         foreach (var path in paths)
-            await OpenFileFromPathAsync(path, fromActivation: true);
+        {
+            if (await OpenFileFromPathAsync(path, fromActivation: true) is null)
+                warning = $"Couldn't open {Path.GetFileName(path)}.";
+        }
+
+        if (warning is not null)
+            StatusText.Text = warning;
+        else if (paths.Count > 0 && StatusText.Text == previousStatus)
+            StatusText.Text = $"Opened {Path.GetFileName(paths[^1])}";
     }
 
-    private async Task<EditorPaneControl?> OpenFileFromPathAsync(string path, bool fromActivation = false)
+    private async Task<EditorPaneControl?> OpenFileFromPathAsync(string path)
+    {
+        var previousStatus = StatusText.Text;
+        var pane = await OpenFileFromPathAsync(path, fromActivation: false);
+        if (pane is not null && StatusText.Text == previousStatus)
+            StatusText.Text = $"Opened {Path.GetFileName(path)}";
+        return pane;
+    }
+
+    private async Task<EditorPaneControl?> OpenFileFromPathAsync(string path, bool fromActivation)
     {
         try
         {
@@ -524,11 +539,11 @@ public sealed partial class MainWindow : Window
         {
             if (fromActivation)
             {
-                StatusText.Text = $"Couldn't open {Path.GetFileName(path)}.";
                 System.Diagnostics.Trace.TraceWarning($"Markdown Studio file activation failed: {ex.GetType().Name}");
             }
             else
             {
+                StatusText.Text = $"Couldn't open {Path.GetFileName(path)}.";
                 await ShowMessageAsync("Couldn't open file", ex.Message);
             }
             return null;
