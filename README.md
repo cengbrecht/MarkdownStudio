@@ -51,6 +51,24 @@ Updates arrive automatically through the Store.
 
 ---
 
+## Development branch updates
+
+- **Explorer file opening.** Opening Markdown files from Explorer reuses the running window. Reopening a document selects its existing tab and preserves unsaved edits. File requests received during startup or a close prompt are queued for delivery. [Upstream PR #4](https://github.com/justinswork/MarkdownStudio/pull/4)
+- **Mermaid preview.** A diagram with a syntax error shows its own error. Successfully rendered diagrams in the same document keep their pan, zoom, and reset controls. [Upstream PR #5](https://github.com/justinswork/MarkdownStudio/pull/5)
+- **Drag and drop.** Drop one or more Markdown files from File Explorer into the window to open them as tabs. Unsupported drops report the filename when available. The next open result updates the status bar.
+- **Standalone Windows x64.** Build a self-contained ZIP or a per-user MSI. Both use the installed WebView2 Evergreen Runtime and share standalone settings under `%LOCALAPPDATA%\MarkdownStudio\Standalone`. The MSI adds a Start menu shortcut and supports in-place upgrades. [Standalone MSI build and test guide](docs/STANDALONE-MSI.md)
+
+### Validation still open
+
+Earlier Windows x64 candidates verified same-window file opening, dirty-tab reuse, mixed Mermaid rendering, and Explorer drops in the editor. A work-machine test verified an MSI fresh install and upgrade from 0.1.0 to 0.1.1, file opening from the standalone executable, and settings persistence after restart.
+
+- With the isolated packaged build already running, open three distinct Markdown files through its Explorer handler within one second. Verify that each opens once in the original window and that one of those tabs is selected.
+- Record physical Explorer drops onto Preview and the supported areas outside the editor. Verify that Markdown opens in the existing window, unsupported files open no tabs, and normal text dragging still works in the editor.
+- Verify launch from the MSI Start shortcut and coexistence with the Store app. Complete the WebView2 prerequisite, repair, downgrade refusal, files-in-use, rollback, and uninstall cases in the [MSI test guide](docs/STANDALONE-MSI.md#lifecycle-validation).
+- Smoke-test the Store configuration on Windows ARM64 hardware and run MSI ICE validation when the Windows SDK tools are available.
+
+---
+
 ## Getting started (from source)
 
 ### Prerequisites
@@ -93,6 +111,8 @@ Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!$appId"
 ```
 
 ### Opening documents in the standalone x64 build
+
+Run `Get-Help .\build-standalone.ps1 -Examples` for the ZIP build command. It takes a source commit, an x64 NuGet lock file, a trusted NuGet configuration, a package cache, and a manifest of prepared web asset hashes. The [MSI build guide](docs/STANDALONE-MSI.md) uses the resulting ZIP, checksum, and payload manifest.
 
 Pass absolute paths to the extracted executable. Quote paths containing spaces. The launcher accepts `.md`, `.markdown`, `.mdown`, `.mkd`, and `.mdx`. It reports relative paths and unsupported arguments and continues opening any supported documents in the same request.
 

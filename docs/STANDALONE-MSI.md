@@ -1,10 +1,15 @@
 # Markdown Studio Standalone x64 MSI
 
-The standalone Windows Installer package uses the exact files from a validated x64 Release ZIP. Build offline from the fork's installer worktree with PowerShell 7.2 or later, Windows Installer, MakeCab and Expand.
+The standalone Windows Installer package uses the exact files from a validated x64 Release ZIP. Build on Windows with 64-bit PowerShell 7.2 or later, Windows Installer, MakeCab and Expand. The installer build can run offline.
+
+Run `Get-Help .\build-standalone.ps1 -Examples` from the repository root for the ZIP build command. Use the ZIP, its `.sha256` file, and `payload-manifest.json` from the same output folder under `release\standalone`.
 
 ~~~powershell
-$zip = 'C:\Temp\MarkdownStudio-Baseline\local-candidates\standalone\MarkdownStudio-0.1.0-win-x64-3dc8b1573135\MarkdownStudio-0.1.0-win-x64-3dc8b1573135.zip'
-.\build-installer.ps1 -PayloadZip $zip -ExpectedZipSha256 F49180D97FC973CE0758236E78CCC7464B2DACAA2DA04EE6F6DA834D3F0C3BA2 -ExpectedSourceRevision 3dc8b1573135c025c01da305dc2d9933b7903cc1 -OutputDirectory C:\Temp\MarkdownStudio-Baseline\local-candidates\installer
+$zip = Read-Host 'Full path to the validated standalone ZIP'
+$sha256 = ((Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -split '\s+')[0]
+$manifestPath = Join-Path (Split-Path -Parent $zip) 'payload-manifest.json'
+$manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+.\build-installer.ps1 -PayloadZip $zip -ExpectedZipSha256 $sha256 -ExpectedSourceRevision $manifest.SourceRevision
 ~~~
 
 The script checks the ZIP hash, payload manifest, and source revision. It opens the completed MSI read-only, compares the authored tables, verifies cabinet order against the file sequence, and verifies the size and SHA-256 of every extracted member against the ZIP, including the payload manifest. It also runs the WebView2 prerequisite search using the Windows Installer engine in a restricted session. The validation report records these checks, the package identity, the payload source revision and the input, builder and output SHA-256 hashes. Each run saves the MSI and report together in a fresh subdirectory.
