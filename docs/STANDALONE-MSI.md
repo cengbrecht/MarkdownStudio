@@ -7,7 +7,7 @@ $zip = 'C:\Temp\MarkdownStudio-Baseline\local-candidates\standalone\MarkdownStud
 .\build-installer.ps1 -PayloadZip $zip -ExpectedZipSha256 F49180D97FC973CE0758236E78CCC7464B2DACAA2DA04EE6F6DA834D3F0C3BA2 -ExpectedSourceRevision 3dc8b1573135c025c01da305dc2d9933b7903cc1 -OutputDirectory C:\Temp\MarkdownStudio-Baseline\local-candidates\installer
 ~~~
 
-The script checks the ZIP hash, payload manifest, and source revision. It opens the completed MSI read-only, compares the authored tables, verifies cabinet order against the file sequence, and verifies the size and SHA-256 of every extracted member against the ZIP, including the payload manifest. The validation report records the package identity, payload source revision, input SHA-256, builder SHA-256, and output SHA-256. Each run saves the MSI and report together in a fresh subdirectory.
+The script checks the ZIP hash, payload manifest, and source revision. It opens the completed MSI read-only, compares the authored tables, verifies cabinet order against the file sequence, and verifies the size and SHA-256 of every extracted member against the ZIP, including the payload manifest. It also runs the WebView2 prerequisite search using the Windows Installer engine in a restricted session. The validation report records these checks, the package identity, the payload source revision and the input, builder and output SHA-256 hashes. Each run saves the MSI and report together in a fresh subdirectory.
 
 ## Installation behavior
 

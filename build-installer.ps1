@@ -80,6 +80,21 @@ namespace MarkdownStudio
         [DllImport("msi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
         private static extern uint MsiVerifyPackageW(string path);
 
+        [DllImport("ole32.dll", ExactSpelling = true)]
+        private static extern int CoInitializeEx(IntPtr reserved, uint apartment);
+
+        [DllImport("ole32.dll", ExactSpelling = true)]
+        private static extern void CoUninitialize();
+
+        [DllImport("msi.dll", ExactSpelling = true)]
+        private static extern uint MsiSetInternalUI(uint level, IntPtr owner);
+
+        [DllImport("msi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern uint MsiOpenPackageExW(string path, uint options, out uint package);
+
+        [DllImport("msi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern uint MsiDoActionW(uint package, string action);
+
         [DllImport("msi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
         private static extern uint MsiGetFileVersionW(string path, StringBuilder version, ref uint versionSize,
             StringBuilder language, ref uint languageSize);
@@ -102,6 +117,31 @@ namespace MarkdownStudio
         {
             if (result != 0)
                 throw new InvalidOperationException($"{action} failed (Windows Installer error {result}).");
+        }
+
+        public static void VerifyAppSearch(string path)
+        {
+            const uint ApartmentThreaded = 2;
+            const int ChangedApartment = unchecked((int)0x80010106);
+            const uint UiNone = 2;
+            const uint IgnoreMachineState = 1;
+            int apartment = CoInitializeEx(IntPtr.Zero, ApartmentThreaded);
+            if (apartment < 0 && apartment != ChangedApartment)
+                Marshal.ThrowExceptionForHR(apartment);
+            uint previousUI = MsiSetInternalUI(UiNone, IntPtr.Zero);
+            try
+            {
+                // A restricted session exercises AppSearch without running an install sequence.
+                Check(MsiOpenPackageExW(path, IgnoreMachineState, out uint package), "Open restricted validation session");
+                try { Check(MsiDoActionW(package, "AppSearch"), "Run AppSearch"); }
+                finally { MsiCloseHandle(package); }
+            }
+            finally
+            {
+                MsiSetInternalUI(previousUI, IntPtr.Zero);
+                if (apartment >= 0)
+                    CoUninitialize();
+            }
         }
 
         public static void Create(string path, string tables, string[] names, string cabinet, string packageCode)
@@ -451,6 +491,8 @@ try {
         ,@($upgradeCode, $versionText, '', '', 2, '', 'NEWERPRODUCTFOUND')
     )
     $webViewKey = 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+    # AppSearch requires this table even when every search reads a raw registry value.
+    Add-Table Signature 'Signature FileName MinVersion MaxVersion MinSize MaxSize MinDate MaxDate Languages' 's72 s255 S20 S20 I4 I4 I4 I4 S255' Signature @()
     Add-Table RegLocator 'Signature_ Root Key Name Type' 's72 i2 s255 S255 I2' Signature_ @(
         ,@('WebViewMachine', 2, $webViewKey, 'pv', 2)
         ,@('WebViewUser', 1, $webViewKey, 'pv', 2)
@@ -512,6 +554,7 @@ try {
     [MarkdownStudio.InstallerDatabase]::Create($msi, $authoring, $tables.ToArray(), $cabinet, $packageCode)
     $embedded = Join-Path $inspection 'payload.cab'
     [MarkdownStudio.InstallerDatabase]::Inspect($msi, $inspection, $tables.ToArray(), $embedded)
+    [MarkdownStudio.InstallerDatabase]::VerifyAppSearch($msi)
     foreach ($table in $tables) {
         $expectedRows = @(Get-Content -LiteralPath (Join-Path $authoring "$table.idt") | Select-Object -Skip 3 | Sort-Object -CaseSensitive)
         $actualRows = @(Get-Content -LiteralPath (Join-Path $inspection "$table.idt") | Select-Object -Skip 3 | Sort-Object -CaseSensitive)
@@ -573,6 +616,7 @@ try {
         VersionedPayloadFiles = @($files | Where-Object { $_[4] }).Count
         Signing = 'Unsigned'
         UpgradeTableChecks = @('Replace lower version', 'Block higher version', 'Exclude equal version')
+        AppSearchValidation = 'Passed in restricted Windows Installer session'
         ICEValidation = 'Not run'
         InstalledLifecycle = 'Not run'
     }
