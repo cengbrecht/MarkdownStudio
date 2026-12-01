@@ -9,6 +9,7 @@
     Title="Markdown Studio">
 
     <Grid x:Name="RootGrid" Background="Transparent"
+          AllowDrop="True" DragOver="OnRootDragOver" Drop="OnRootDrop"
           KeyboardAcceleratorPlacementMode="Hidden">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />

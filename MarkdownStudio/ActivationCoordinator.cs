@@ -4,8 +4,10 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
+using Microsoft.Web.WebView2.Core;
 using Microsoft.Windows.AppLifecycle;
 using Windows.ApplicationModel.Activation;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 
 namespace MarkdownStudio;
@@ -18,7 +20,7 @@ internal sealed class ActivationCoordinator : IDisposable
     private readonly AppInstance _current = AppInstance.GetCurrent();
     private readonly Mutex _transition = new(false, GetTransitionName());
     private readonly object _queueGate = new();
-    private readonly Queue<Request> _pending = new();
+    private readonly Queue<Task<Request>> _pending = new();
     private MainWindow? _window;
     private bool _primary;
     private bool _paused;
@@ -131,7 +133,20 @@ internal sealed class ActivationCoordinator : IDisposable
 
     private void OnActivated(object? sender, AppActivationArguments arguments) => Enqueue(ReadRequest(arguments));
 
-    private void Enqueue(Request request)
+    internal Task EnqueueDroppedFilesAsync(DataPackageView data)
+    {
+        // Reserve a queue entry before the asynchronous storage lookup can yield
+        // control to the window's close flow.
+        var request = ReadDroppedFilesAsync(data);
+        Enqueue(request);
+        return request;
+    }
+
+    internal void EnqueueDroppedFiles(IEnumerable<object> items) => Enqueue(ReadFiles(items));
+
+    private void Enqueue(Request request) => Enqueue(Task.FromResult(request));
+
+    private void Enqueue(Task<Request> request)
     {
         // Never take the transition mutex in this callback. The sender holds
         // it until the SDK has finished dispatching this exact request.
@@ -159,10 +174,10 @@ internal sealed class ActivationCoordinator : IDisposable
     {
         while (true)
         {
-            Request request;
+            Task<Request> queued;
             lock (_queueGate)
             {
-                if (_paused || _closing || !_pending.TryDequeue(out request!))
+                if (_paused || _closing || !_pending.TryDequeue(out queued!))
                 {
                     _draining = false;
                     return;
@@ -171,6 +186,7 @@ internal sealed class ActivationCoordinator : IDisposable
 
             try
             {
+                var request = await queued;
                 await window.OpenActivationAsync(request.Paths, request.HasUnsupportedFiles);
             }
             catch (Exception ex)
@@ -182,24 +198,55 @@ internal sealed class ActivationCoordinator : IDisposable
 
     private static Request ReadRequest(AppActivationArguments arguments)
     {
-        var paths = new List<string>();
-        var unsupported = false;
         try
         {
-            if (arguments.Kind == ExtendedActivationKind.File && arguments.Data is IFileActivatedEventArgs files)
-            {
-                foreach (var item in files.Files)
-                {
-                    if (item is StorageFile file && IsSupportedFile(file.Path))
-                        paths.Add(file.Path);
-                    else
-                        unsupported = true;
-                }
-            }
+            return arguments.Kind == ExtendedActivationKind.File && arguments.Data is IFileActivatedEventArgs files
+                ? ReadFiles(files.Files)
+                : new Request(Array.Empty<string>(), false);
         }
         catch (Exception ex)
         {
             Trace.TraceWarning($"Markdown Studio could not read a file activation: {ex.Message}");
+            return new Request(Array.Empty<string>(), true);
+        }
+    }
+
+    private static async Task<Request> ReadDroppedFilesAsync(DataPackageView data)
+    {
+        try
+        {
+            return ReadFiles(await data.GetStorageItemsAsync());
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceWarning($"Markdown Studio could not read dropped files: {ex.Message}");
+            return new Request(Array.Empty<string>(), true);
+        }
+    }
+
+    private static Request ReadFiles(IEnumerable<object> items)
+    {
+        var paths = new List<string>();
+        var unsupported = false;
+        try
+        {
+            foreach (var item in items)
+            {
+                var path = item switch
+                {
+                    StorageFile file => file.Path,
+                    CoreWebView2File file => file.Path,
+                    _ => null,
+                };
+                if (path is not null && IsSupportedFile(path))
+                    paths.Add(path);
+                else
+                    unsupported = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceWarning($"Markdown Studio could not read the supplied file objects: {ex.Message}");
             unsupported = true;
         }
 
@@ -211,8 +258,8 @@ internal sealed class ActivationCoordinator : IDisposable
         if (!Path.IsPathFullyQualified(path))
             return false;
 
-        // Match the packaged shell association. The in-app picker also accepts
-        // .txt, but the shell activation should keep its narrower file set.
+        // Shell activations and drops use the packaged Markdown association.
+        // The in-app picker also accepts .txt.
         return Path.GetExtension(path).ToLowerInvariant() is ".md" or ".markdown" or ".mdown" or ".mkd" or ".mdx";
     }
 

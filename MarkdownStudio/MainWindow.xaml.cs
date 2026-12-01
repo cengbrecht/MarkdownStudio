@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.UI;
 
 namespace MarkdownStudio;
@@ -80,6 +81,39 @@ public sealed partial class MainWindow : Window
         try { await SeedSampleIfFirstRunAsync(); }
         catch (Exception ex) { System.Diagnostics.Trace.TraceWarning($"Markdown Studio could not initialize its welcome sample: {ex.Message}"); }
         finally { _activation.SetWindowReady(this); }
+    }
+
+    private void OnRootDragOver(object sender, DragEventArgs args)
+    {
+        if (!IsNativeFileDrag(args))
+            return;
+
+        args.AcceptedOperation = DataPackageOperation.Copy;
+        args.Handled = true;
+    }
+
+    private async void OnRootDrop(object sender, DragEventArgs args)
+    {
+        if (!IsNativeFileDrag(args))
+            return;
+
+        args.Handled = true;
+        var deferral = args.GetDeferral();
+        try { await _activation.EnqueueDroppedFilesAsync(args.DataView); }
+        finally { deferral.Complete(); }
+    }
+
+    private static bool IsNativeFileDrag(DragEventArgs args)
+    {
+        // A WebView2 forwards its own drop into the document. Keep that drop
+        // out of the routed XAML handler so it enters the open queue once.
+        for (var source = args.OriginalSource as DependencyObject; source is not null; source = VisualTreeHelper.GetParent(source))
+        {
+            if (source is WebView2)
+                return false;
+        }
+
+        return args.DataView.Contains(StandardDataFormats.StorageItems);
     }
 
     private const string SampleSeededKey = "sampleSeeded.v1";
@@ -392,6 +426,7 @@ public sealed partial class MainWindow : Window
         // "Save Page" accelerator; the editor posts them up to here.
         pane.SaveRequested   += () => DispatcherQueue.TryEnqueue(() => _ = SaveCurrentAsync(false));
         pane.SaveAsRequested += () => DispatcherQueue.TryEnqueue(() => _ = SaveCurrentAsync(true));
+        pane.FilesDropped += _activation.EnqueueDroppedFiles;
         // Pasting an image into an Untitled tab: the pane awaits this hook to
         // get the doc saved (so it knows where to write the .png alongside)
         // before the image bytes are written.

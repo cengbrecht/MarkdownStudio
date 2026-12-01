@@ -16,10 +16,10 @@
             <ColumnDefinition x:Name="PreviewColumn" Width="*" />
         </Grid.ColumnDefinitions>
 
-        <controls:WebView2 x:Name="EditorView" Grid.Column="0"
+        <controls:WebView2 x:Name="EditorView" Grid.Column="0" AllowDrop="True"
                            HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
         <Border Grid.Column="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
-        <controls:WebView2 x:Name="PreviewView" Grid.Column="2"
+        <controls:WebView2 x:Name="PreviewView" Grid.Column="2" AllowDrop="True"
                            HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
     </Grid>
 </UserControl>
