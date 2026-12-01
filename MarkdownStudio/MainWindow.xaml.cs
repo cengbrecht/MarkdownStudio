@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using System.Threading.Tasks;
 using MarkdownStudio.Models;
 using MarkdownStudio.Services;
@@ -719,7 +720,9 @@ public sealed partial class MainWindow : Window
 
     private async void OnAbout(object sender, RoutedEventArgs e)
     {
-        var version = TryGetPackageVersionString();
+        var version = AppStorage.IsStandalone
+            ? typeof(MainWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+            : TryGetPackageVersionString();
         var body = (version is null ? "" : $"Version {version}\n\n") +
                    "A native markdown editor for Windows.\nBuilt with WinUI 3 and .NET 10.";
         await ShowMessageAsync("Markdown Studio", body);

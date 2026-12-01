@@ -23,29 +23,37 @@ internal static class Program
             if (!isPrimary)
                 return 0;
 
+            App? app = null;
             Application.Start(_ =>
             {
                 var dispatcher = DispatcherQueue.GetForCurrentThread();
                 SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(dispatcher));
-                new App(activation);
+                app = new App(activation);
             });
 
-            return 0;
+            return app?.StartupFailed == true ? 1 : 0;
         }
         catch (Exception ex)
         {
             var stage = routingActivation ? "activation routing" : "startup";
             Trace.TraceError($"Markdown Studio {stage} failed: {ex}");
-            if (routingActivation && Environment.UserInteractive)
+            if (routingActivation)
             {
                 // An unsuccessful sender can have an uncertain delivery outcome.
                 // Report the failure after the transition mutex has been released.
-                const uint errorIcon = 0x10;
-                _ = MessageBoxW(nint.Zero,
-                    "Markdown Studio couldn't confirm the open request. If Markdown Studio is already open, check that window before trying again.",
-                    "Markdown Studio", errorIcon);
+                ShowInteractiveError(
+                    "Markdown Studio couldn't confirm the open request. If Markdown Studio is already open, check that window before trying again.");
             }
             return 1;
+        }
+    }
+
+    internal static void ShowInteractiveError(string message)
+    {
+        if (Environment.UserInteractive)
+        {
+            const uint errorIcon = 0x10;
+            _ = MessageBoxW(nint.Zero, message, "Markdown Studio", errorIcon);
         }
     }
 

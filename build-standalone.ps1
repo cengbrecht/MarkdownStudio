@@ -19,8 +19,9 @@
     NuGet vulnerability auditing. Review the locked dependencies separately.
 
 .PARAMETER PreflightOnly
-    Check the source commit, SDK, paths, and generated web asset hashes without
-    restoring, building, or writing a staging directory.
+    Check the source commit, SDK, input paths, and generated web asset hashes without
+    restoring, building, or writing a staging directory. Only a locked restore verifies
+    that the package cache contains the dependencies needed for an offline build.
 
 .EXAMPLE
     ./build-standalone.ps1 -Version 1.3.0 -NuGetLockFile ./inputs/packages.x64.lock.json -NuGetConfig ./inputs/NuGet.Config -PackageCache ./inputs/nuget-packages -WebAssetManifest ./inputs/web-files.sha256.csv -Offline
@@ -137,7 +138,7 @@ try {
         throw ".NET SDK $SdkVersion is required."
     }
     if ($PreflightOnly) {
-        Write-Output "Preflight passed for $stem, SDK $SdkVersion, $(@($assets).Count) verified web assets."
+        Write-Output "Source, SDK and web asset preflight passed for $stem, SDK $SdkVersion, $(@($assets).Count) verified assets. Package-cache coverage is checked by locked restore."
         return
     }
 
