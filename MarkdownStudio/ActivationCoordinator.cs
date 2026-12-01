@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
+using MarkdownStudio.Services;
 using Microsoft.Windows.AppLifecycle;
 using Windows.ApplicationModel.Activation;
 using Windows.Storage;
@@ -196,6 +197,11 @@ internal sealed class ActivationCoordinator : IDisposable
                         unsupported = true;
                 }
             }
+            else if (AppStorage.IsStandalone && arguments.Kind == ExtendedActivationKind.Launch &&
+                     arguments.Data is ILaunchActivatedEventArgs launch)
+            {
+                unsupported = ReadStandaloneLaunchPaths(launch.Arguments, paths);
+            }
         }
         catch (Exception ex)
         {
@@ -205,6 +211,81 @@ internal sealed class ActivationCoordinator : IDisposable
 
         return new Request(paths, unsupported);
     }
+
+    private static bool ReadStandaloneLaunchPaths(string commandLine, List<string> paths)
+    {
+        if (string.IsNullOrWhiteSpace(commandLine))
+            return false;
+
+        // The unpackaged SDK launch payload preserves the sender's command
+        // line. Parse it using Windows quoting rules instead of splitting on
+        // spaces or reading the receiving process's command line.
+        var arguments = CommandLineToArgvW(commandLine.TrimStart(), out var count);
+        if (arguments == nint.Zero)
+            return true;
+
+        var unsupported = false;
+        try
+        {
+            for (var index = 0; index < count; index++)
+            {
+                var argument = Marshal.PtrToStringUni(Marshal.ReadIntPtr(arguments, index * nint.Size)) ?? "";
+                if (index == 0 && IsOwnExecutableArgument(argument))
+                    continue;
+
+                // The original working directory is not in the activation
+                // payload, so cold and forwarded launches both use absolute paths.
+                if (IsSupportedFile(argument))
+                    paths.Add(argument);
+                else
+                    unsupported = true;
+            }
+        }
+        finally
+        {
+            _ = LocalFree(arguments);
+        }
+
+        return unsupported;
+    }
+
+    private static bool IsOwnExecutableArgument(string argument)
+    {
+        if (Environment.ProcessPath is not { } executable)
+            return false;
+
+        var name = Path.GetFileName(argument);
+        var executableName = Path.GetFileName(executable);
+        var hasExtension = string.Equals(name, executableName, StringComparison.OrdinalIgnoreCase);
+        if (!hasExtension &&
+            !string.Equals(name, Path.GetFileNameWithoutExtension(executableName), StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        // Windows may retain a relative executable spelling in argv[0].
+        if (!Path.IsPathFullyQualified(argument))
+            return true;
+
+        try
+        {
+            var path = Path.GetFullPath(argument);
+            if (!hasExtension)
+                path += Path.GetExtension(executable);
+
+            return string.Equals(path, executable, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern nint CommandLineToArgvW(string commandLine, out int argumentCount);
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern nint LocalFree(nint memory);
 
     private static bool IsSupportedFile(string path)
     {
