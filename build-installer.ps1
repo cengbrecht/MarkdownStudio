@@ -455,6 +455,33 @@ try {
     $components.Add(@('StudioMenu', $menuCode, 'ProgramMenuFolder', 260, '', 'StudioMenuMarker'))
     $features.Add(@('Studio', 'StudioMenu'))
     $registry.Add(@('StudioMenuMarker', 1, $markerKey, 'StudioMenu', '#1', 'StudioMenu'))
+
+    # Register a separate per-user handler. Windows keeps the current default
+    # until the user chooses an app in Open with or Default apps.
+    $associationComponent = 'StudioFileAssociations'
+    $associationCode = Get-StableGuid "$upgradeCode/file-associations"
+    $progId = 'cengbrecht.MarkdownStudioStandalone.Markdown'
+    $progIdKey = "Software\Classes\$progId"
+    $capabilities = 'Software\cengbrecht\MarkdownStudioStandalone\Capabilities'
+    $fileIcon = '"[#{0}]",0' -f $exeKey
+    $openCommand = '"[#{0}]" "%1"' -f $exeKey
+    $components.Add(@($associationComponent, $associationCode, 'StandaloneDir', 260, '', 'StudioRegisteredApp'))
+    $features.Add(@('Studio', $associationComponent))
+    $registry.Add(@('StudioRegisteredApp', 1, 'Software\RegisteredApplications', $productName, $capabilities, $associationComponent))
+    $registry.Add(@('StudioAssociationName', 1, $progIdKey, '', 'Markdown Document', $associationComponent))
+    $registry.Add(@('StudioAssociationIcon', 1, "$progIdKey\DefaultIcon", '', $fileIcon, $associationComponent))
+    $registry.Add(@('StudioAssociationOpen', 1, "$progIdKey\shell\open\command", '', $openCommand, $associationComponent))
+    $registry.Add(@('StudioCapabilityName', 1, $capabilities, 'ApplicationName', $productName, $associationComponent))
+    $registry.Add(@('StudioCapabilityDescription', 1, $capabilities, 'ApplicationDescription',
+        'A native Windows editor for Markdown files.', $associationComponent))
+    $registry.Add(@('StudioCapabilityIcon', 1, $capabilities, 'ApplicationIcon', $fileIcon, $associationComponent))
+    # Keep these file types aligned with the MSIX manifest's Markdown association.
+    foreach ($extension in '.md', '.markdown', '.mdown', '.mkd', '.mdx') {
+        $suffix = $extension.Substring(1)
+        $registry.Add(@("StudioOpenWith_$suffix", 1, "Software\Classes\$extension\OpenWithProgids", $progId, '', $associationComponent))
+        $registry.Add(@("StudioCapability_$suffix", 1, "$capabilities\FileAssociations", $extension, $progId, $associationComponent))
+    }
+
     foreach ($key in ($dirKeys.Values | Sort-Object)) {
         $removeDirs.Add(@("Remove$key", 'StudioMenu', '', $key, 2))
     }
