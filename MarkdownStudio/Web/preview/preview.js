@@ -359,11 +359,11 @@
 
       if (window.mermaid && window.mermaid.run) {
         var mermaidNodes = article.querySelectorAll('pre.mermaid');
-        // mermaid.run is async in v11; enhance each diagram with pan/zoom
-        // controls only once its SVG has actually been injected.
+        // Mermaid may insert successful SVGs before rejecting a mixed batch.
         Promise.resolve(window.mermaid.run({ nodes: mermaidNodes }))
-          .then(function () { enhanceMermaidDiagrams(article); })
-          .catch(function (e) { console.warn('mermaid render failed', e); });
+          .catch(function (e) { console.warn('mermaid render failed', e); })
+          .then(function () { enhanceMermaidDiagrams(article, mermaidNodes); })
+          .catch(function (e) { console.warn('mermaid controls failed', e); });
       }
 
       requestAnimationFrame(rebuildLineMap);
@@ -376,12 +376,16 @@
   // we treat the <pre.mermaid> as a clipping viewport and drive a CSS
   // transform on the SVG. State is per-diagram and reset each re-render
   // (render() rebuilds article.innerHTML, so we re-enhance every time).
-  function enhanceMermaidDiagrams(article) {
-    var diagrams = article.querySelectorAll('pre.mermaid');
+  function enhanceMermaidDiagrams(article, diagrams) {
+    if (!article.isConnected) return;
     for (var i = 0; i < diagrams.length; i++) {
       var pre = diagrams[i];
-      var svg = pre.querySelector('svg');
-      if (!svg || pre.getAttribute('data-mds-zoom') === '1') continue;
+      if (!article.contains(pre) || pre.getAttribute('data-mds-zoom') === '1') continue;
+
+      // A successful render installs its SVG directly. Error output can be nested.
+      var svg = pre.querySelector(':scope > svg');
+      if (!svg || svg.getAttribute('aria-roledescription') === 'error' ||
+          (svg.querySelector('path.error-icon') && svg.querySelector('text.error-text'))) continue;
       pre.setAttribute('data-mds-zoom', '1');
       setupMermaidZoom(pre, svg);
     }

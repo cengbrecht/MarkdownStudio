@@ -51,6 +51,24 @@ Updates arrive automatically through the Store.
 
 ---
 
+## Development branch updates
+
+- **Explorer file opening.** Opening Markdown files from Explorer reuses the running window. Reopening a document selects its existing tab and preserves unsaved edits. File requests received during startup or a close prompt are queued for delivery. [Upstream PR #4](https://github.com/justinswork/MarkdownStudio/pull/4)
+- **Mermaid preview.** A diagram with a syntax error shows its own error. Successfully rendered diagrams in the same document keep their pan, zoom, and reset controls. [Upstream PR #5](https://github.com/justinswork/MarkdownStudio/pull/5)
+- **Drag and drop.** Drop one or more Markdown files from File Explorer into the window to open them as tabs. Unsupported drops report the filename when available. The next open result updates the status bar.
+- **Standalone Windows x64.** Build a self-contained ZIP or a per-user MSI. Both use the existing Markdown Studio artwork in the executable, require the installed WebView2 Evergreen Runtime, and share settings under `%LOCALAPPDATA%\MarkdownStudio\Standalone`. The MSI adds a Start menu shortcut, supports in-place upgrades, and offers Markdown Studio Standalone in Open with and Windows Default apps for `.md`, `.markdown`, `.mdown`, `.mkd`, and `.mdx`. Windows displays the icon for the app selected as the default for each extension. [Standalone MSI build and test guide](docs/STANDALONE-MSI.md)
+
+### Validation still open
+
+Earlier Windows x64 candidates verified same-window file opening, dirty-tab reuse, and mixed Mermaid rendering. The operator dropped five Markdown files into the running window and confirmed that all opened, the last tab was selected, and drops worked across the window areas tried. The work machine verified an MSI fresh install and upgrade from 0.1.0 to 0.1.1, file opening from the standalone executable, and settings persistence after restart. The operator also confirmed that the standalone program icon updated.
+
+- With the isolated packaged build already running, send three files through its Explorer **Open with** handler within one second and verify that each opens once in the original window. This covers Windows file activation. The five-file drop covered the in-window drop path.
+- Verify the file icons and open behavior in Explorer after choosing each installer’s handler in Windows Default apps. Verify that installing the MSI preserves the current default and leaves the MSIX handler available.
+- Verify launch from the MSI Start shortcut and coexistence with the Store app. Complete the WebView2 prerequisite, repair, downgrade refusal, files-in-use, rollback, and uninstall cases in the [MSI test guide](docs/STANDALONE-MSI.md#lifecycle-validation).
+- Smoke-test the Store configuration on Windows ARM64 hardware and run MSI ICE validation when the Windows SDK tools are available.
+
+---
+
 ## Getting started (from source)
 
 ### Prerequisites
@@ -90,6 +108,16 @@ Add-AppxPackage -Path $manifest -Register
 $pkg   = Get-AppxPackage -Name 'MarkdownStudio' | Select-Object -First 1
 $appId = (Get-AppxPackageManifest $pkg.PackageFullName).Package.Applications.Application.Id
 Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!$appId"
+```
+
+### Opening documents in the standalone x64 build
+
+Run `Get-Help .\build-standalone.ps1 -Examples` for the ZIP build command. It takes a source commit, an x64 NuGet lock file, a trusted NuGet configuration, a package cache, and a manifest of prepared web asset hashes. The [MSI build guide](docs/STANDALONE-MSI.md) uses the resulting ZIP, checksum, and payload manifest.
+
+Pass absolute paths to the extracted executable. Quote paths containing spaces. The launcher accepts `.md`, `.markdown`, `.mdown`, `.mkd`, and `.mdx`. It reports relative paths and unsupported arguments and continues opening any supported documents in the same request.
+
+```powershell
+& 'C:\Apps\MarkdownStudio\MarkdownStudio.exe' 'C:\Notes\First draft.md' 'C:\Notes\Résumé.markdown'
 ```
 
 ---

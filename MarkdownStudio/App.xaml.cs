@@ -1,17 +1,20 @@
-using System.Collections.Generic;
+using System.Diagnostics;
+using MarkdownStudio.Services;
 using Microsoft.UI.Xaml;
-using Microsoft.Windows.AppLifecycle;
-using Windows.ApplicationModel.Activation;
-using Windows.Storage;
 
 namespace MarkdownStudio;
 
 public partial class App : Application
 {
-    private Window? _window;
+    private readonly ActivationCoordinator _activation;
+    private MainWindow? _window;
+    private bool _startingStandalone;
 
-    public App()
+    internal bool StartupFailed { get; private set; }
+
+    internal App(ActivationCoordinator activation)
     {
+        _activation = activation;
         InitializeComponent();
         UnhandledException += (_, e) =>
         {
@@ -20,35 +23,40 @@ public partial class App : Application
         };
     }
 
-    protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
+    protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        var startupFiles = ExtractStartupFiles();
-        _window = new MainWindow(startupFiles);
-        _window.Activate();
+        if (AppStorage.IsStandalone && _window is null)
+        {
+            if (!_startingStandalone)
+            {
+                _startingStandalone = true;
+                _ = LaunchStandaloneAsync();
+            }
+            return;
+        }
+
+        ShowMainWindow();
     }
 
-    // Pulls file paths out of the activation event when the app is launched by
-    // File Explorer (or "Open with") for one or more registered file types.
-    private static IReadOnlyList<string> ExtractStartupFiles()
+    private async Task LaunchStandaloneAsync()
     {
-        var paths = new List<string>();
         try
         {
-            var args = AppInstance.GetCurrent().GetActivatedEventArgs();
-            if (args?.Kind == ExtendedActivationKind.File &&
-                args.Data is IFileActivatedEventArgs fileArgs)
-            {
-                foreach (var item in fileArgs.Files)
-                {
-                    if (item is StorageFile f && !string.IsNullOrEmpty(f.Path))
-                        paths.Add(f.Path);
-                }
-            }
+            await WebViewInitialization.PrepareStandaloneAsync();
+            ShowMainWindow();
         }
-        catch (System.Exception ex)
+        catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"Activation parse failed: {ex.Message}");
+            StartupFailed = true;
+            Trace.TraceError($"Markdown Studio standalone startup failed: {ex}");
+            Program.ShowInteractiveError($"Markdown Studio couldn't start.\n\n{ex.Message}");
+            Exit();
         }
-        return paths;
+    }
+
+    private void ShowMainWindow()
+    {
+        _window ??= new MainWindow(_activation);
+        _window.Activate();
     }
 }

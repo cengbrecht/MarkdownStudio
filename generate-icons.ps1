@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Generate MSIX icon variants (scale + altform-unplated) from a single
+    Generate MSIX and standalone icon variants from a single
     high-resolution master PNG.
 
 .DESCRIPTION
@@ -25,6 +25,8 @@
 
       StoreLogo.scale-{100,125,150,200,400}.png
         Logical 50x50 (Store listing thumbnail) at various scales.
+
+    MarkdownStudio\Standalone.ico embeds the five unplated target sizes.
 
     Wide310x150Logo.png, SplashScreen.png, and LockScreenLogo.png are
     NOT regenerated -- they're different aspect ratios and you've
@@ -143,6 +145,35 @@ foreach ($v in $variants) {
     Write-Host "  $($v.Size.ToString().PadLeft(4))px  ->  $($v.Name)"
 }
 
+$frames = @($variants | Where-Object { $_.Name -like '*_altform-unplated.png' } | ForEach-Object {
+    @{ Size = $_.Size; Bytes = [IO.File]::ReadAllBytes((Join-Path $assetsDir $_.Name)) }
+})
+$standalonePath = Join-Path $PSScriptRoot 'MarkdownStudio\Standalone.ico'
+$icon = [IO.BinaryWriter]::new([IO.File]::Create($standalonePath))
+try {
+    $icon.Write([uint16]0) # Reserved
+    $icon.Write([uint16]1) # Icon file
+    $icon.Write([uint16]$frames.Count)
+    $offset = 6 + 16 * $frames.Count
+    foreach ($frame in $frames) {
+        $dimension = [byte]($frame.Size % 256) # ICO encodes 256 pixels as zero.
+        $icon.Write($dimension)
+        $icon.Write($dimension)
+        $icon.Write([uint16]0) # Palette count and reserved byte
+        $icon.Write([uint16]1) # Color plane
+        $icon.Write([uint16]32)
+        $icon.Write([uint32]$frame.Bytes.Length)
+        $icon.Write([uint32]$offset)
+        $offset += $frame.Bytes.Length
+    }
+    foreach ($frame in $frames) {
+        $icon.Write([byte[]]$frame.Bytes)
+    }
+} finally {
+    $icon.Dispose()
+}
+
+Write-Host '  Standalone.ico from the unplated target sizes'
 Write-Host ""
 Write-Host "Done."
 Write-Host "Re-deploy via F5 (or rerun ./build-release.ps1) to see the new icons."

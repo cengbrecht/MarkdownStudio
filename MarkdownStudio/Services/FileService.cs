@@ -16,7 +16,7 @@ public static class FileService
         Array.Exists(MarkdownExtensions, ext =>
             string.Equals(Path.GetExtension(path), ext, StringComparison.OrdinalIgnoreCase));
 
-    public static async Task<(string? path, string? content)> OpenAsync(Window owner)
+    public static async Task<string?> PickFilePathAsync(Window owner)
     {
         var picker = new FileOpenPicker
         {
@@ -29,10 +29,7 @@ public static class FileService
         InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(owner));
 
         var file = await picker.PickSingleFileAsync();
-        if (file == null) return (null, null);
-
-        var text = await File.ReadAllTextAsync(file.Path);
-        return (file.Path, text);
+        return file?.Path;
     }
 
     public static async Task<string?> PickFolderAsync(Window owner)

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using System.Threading.Tasks;
 using MarkdownStudio.Models;
 using MarkdownStudio.Services;
@@ -10,6 +11,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.UI;
 
 namespace MarkdownStudio;
@@ -41,13 +43,11 @@ public sealed partial class MainWindow : Window
     private bool _acceptingClose = false;
 
     private enum SavePromptResult { Save, Discard, Cancel }
-    private readonly IReadOnlyList<string> _startupFiles;
+    private readonly ActivationCoordinator _activation;
 
-    public MainWindow() : this(null) { }
-
-    public MainWindow(IReadOnlyList<string>? startupFiles)
+    internal MainWindow(ActivationCoordinator activation)
     {
-        _startupFiles = startupFiles ?? Array.Empty<string>();
+        _activation = activation;
 
         InitializeComponent();
         ExtendsContentIntoTitleBar = true;
@@ -73,42 +73,69 @@ public sealed partial class MainWindow : Window
         SetSidebarPane(ActivityPane.None);
         ShowWelcomeTab();
 
-        // After the window's XAML root is wired up, open any files we were
-        // activated with. The "make us the default markdown handler" affordance
-        // lives in Settings → General → File associations rather than as an
-        // unprompted first-launch dialog.
-        RootGrid.Loaded += async (_, _) =>
+        RootGrid.Loaded += OnRootLoaded;
+    }
+
+    private async void OnRootLoaded(object sender, RoutedEventArgs args)
+    {
+        RootGrid.Loaded -= OnRootLoaded;
+        try { await SeedSampleIfFirstRunAsync(); }
+        catch (Exception ex) { System.Diagnostics.Trace.TraceWarning($"Markdown Studio could not initialize its welcome sample: {ex.Message}"); }
+        finally { _activation.SetWindowReady(this); }
+    }
+
+    private void OnRootDragOver(object sender, DragEventArgs args)
+    {
+        if (!IsNativeFileDrag(args))
+            return;
+
+        args.AcceptedOperation = DataPackageOperation.Copy;
+        args.Handled = true;
+    }
+
+    private async void OnRootDrop(object sender, DragEventArgs args)
+    {
+        if (!IsNativeFileDrag(args))
+            return;
+
+        args.Handled = true;
+        var deferral = args.GetDeferral();
+        try { await _activation.EnqueueDroppedFilesAsync(args.DataView); }
+        finally { deferral.Complete(); }
+    }
+
+    private static bool IsNativeFileDrag(DragEventArgs args)
+    {
+        // A WebView2 forwards its own drop into the document. Keep that drop
+        // out of the routed XAML handler so it enters the open queue once.
+        for (var source = args.OriginalSource as DependencyObject; source is not null; source = VisualTreeHelper.GetParent(source))
         {
-            await SeedSampleIfFirstRunAsync();
-            foreach (var path in _startupFiles)
-            {
-                try { await OpenFileFromPathAsync(path); }
-                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Startup open failed: {ex.Message}"); }
-            }
-        };
+            if (source is WebView2)
+                return false;
+        }
+
+        return args.DataView.Contains(StandardDataFormats.StorageItems);
     }
 
     private const string SampleSeededKey = "sampleSeeded.v1";
 
     // On the user's first launch, copy the bundled docs/Sample.md from the
-    // MSIX install directory into ApplicationData.LocalFolder (which is
-    // writable, unlike the install directory), and add it to the MRU so the
+    // install directory into the writable app data folder and add it to the MRU so the
     // Welcome page shows a friendly starting point. Idempotent across runs.
     private async Task SeedSampleIfFirstRunAsync()
     {
-        var values = Windows.Storage.ApplicationData.Current.LocalSettings.Values;
-        if (values[SampleSeededKey] is bool seeded && seeded) return;
+        if (AppStorage.TryGetValue<bool>(SampleSeededKey, out var seeded) && seeded) return;
 
         try
         {
             var bundled = Path.Combine(AppContext.BaseDirectory, "Samples", "Sample.md");
             if (!File.Exists(bundled))
             {
-                values[SampleSeededKey] = true;
                 return;
             }
 
-            var localFolder = Windows.Storage.ApplicationData.Current.LocalFolder.Path;
+            var localFolder = AppStorage.LocalFolder;
+            if (AppStorage.IsStandalone) Directory.CreateDirectory(localFolder);
             var dest = Path.Combine(localFolder, "Welcome to Markdown Studio.md");
             if (!File.Exists(dest))
             {
@@ -124,7 +151,7 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
-            values[SampleSeededKey] = true;
+            AppStorage.SetValue(SampleSeededKey, true);
         }
     }
 
@@ -133,13 +160,13 @@ public sealed partial class MainWindow : Window
         // Default to Preview on first launch — this is a reader-first app
         // (markdown viewing being the primary use case, editing secondary).
         // Once the user picks a different mode it's persisted and that wins.
-        var raw = Windows.Storage.ApplicationData.Current.LocalSettings.Values[ViewModeKey] as string;
+        AppStorage.TryGetValue<string>(ViewModeKey, out var raw);
         return Enum.TryParse<EditorMode>(raw, out var m) ? m : EditorMode.Preview;
     }
 
     private static void SaveMode(EditorMode mode)
     {
-        Windows.Storage.ApplicationData.Current.LocalSettings.Values[ViewModeKey] = mode.ToString();
+        AppStorage.SetValue(ViewModeKey, mode.ToString());
     }
 
     private void WireUpViews()
@@ -398,6 +425,7 @@ public sealed partial class MainWindow : Window
         // "Save Page" accelerator; the editor posts them up to here.
         pane.SaveRequested   += () => DispatcherQueue.TryEnqueue(() => _ = SaveCurrentAsync(false));
         pane.SaveAsRequested += () => DispatcherQueue.TryEnqueue(() => _ = SaveCurrentAsync(true));
+        pane.FilesDropped += _activation.EnqueueDroppedFiles;
         // Pasting an image into an Untitled tab: the pane awaits this hook to
         // get the doc saved (so it knows where to write the .png alongside)
         // before the image bytes are written.
@@ -452,40 +480,89 @@ public sealed partial class MainWindow : Window
     // ---- File operations ----
     private async Task OpenFileInteractiveAsync()
     {
-        var (path, content) = await FileService.OpenAsync(this);
-        if (path == null || content == null) return;
-        await OpenFileAsync(path, content);
+        var path = await FileService.PickFilePathAsync(this);
+        if (path is not null) await OpenFileFromPathAsync(path);
     }
 
-    private async Task OpenFileFromPathAsync(string path)
+    internal async Task OpenActivationAsync(IReadOnlyList<string> paths, string? warning)
+    {
+        var previousStatus = StatusText.Text;
+        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
+            presenter.Restore(true);
+        Activate();
+
+        foreach (var path in paths)
+        {
+            if (await OpenFileFromPathAsync(path, fromActivation: true) is null)
+                warning = $"Couldn't open {Path.GetFileName(path)}.";
+        }
+
+        if (warning is not null)
+            StatusText.Text = warning;
+        else if (paths.Count > 0 && StatusText.Text == previousStatus)
+            StatusText.Text = $"Opened {Path.GetFileName(paths[^1])}";
+    }
+
+    private async Task<EditorPaneControl?> OpenFileFromPathAsync(string path)
+    {
+        var previousStatus = StatusText.Text;
+        var pane = await OpenFileFromPathAsync(path, fromActivation: false);
+        if (pane is not null && StatusText.Text == previousStatus)
+            StatusText.Text = $"Opened {Path.GetFileName(path)}";
+        return pane;
+    }
+
+    private async Task<EditorPaneControl?> OpenFileFromPathAsync(string path, bool fromActivation)
     {
         try
         {
+            path = Path.GetFullPath(path);
+            if (SelectOpenFile(path) is { } openPane)
+                return openPane;
+
             var content = await FileService.ReadAllTextAsync(path);
-            await OpenFileAsync(path, content);
+            // Another open route could have added the tab while the read was
+            // pending. Never replace the buffer of an existing tab.
+            if (SelectOpenFile(path) is { } paneOpenedDuringRead)
+                return paneOpenedDuringRead;
+
+            var tab = AddEditorTab(new DocumentTab { FilePath = path, Content = content });
+            var pane = _panes[tab];
+            // An activation burst must not wait on each pane's WebView. Its
+            // existing initial-content path reads Document when the pane loads.
+            if (!fromActivation)
+                await pane.SetContentAsync(content);
+            _mru.Touch(path, MruKind.File);
+            return pane;
         }
         catch (Exception ex)
         {
-            await ShowMessageAsync("Couldn't open file", ex.Message);
+            if (fromActivation)
+            {
+                System.Diagnostics.Trace.TraceWarning($"Markdown Studio file activation failed: {ex.GetType().Name}");
+            }
+            else
+            {
+                StatusText.Text = $"Couldn't open {Path.GetFileName(path)}.";
+                await ShowMessageAsync("Couldn't open file", ex.Message);
+            }
+            return null;
         }
     }
 
-    private async Task OpenFileAsync(string path, string content)
+    private EditorPaneControl? SelectOpenFile(string path)
     {
         foreach (var (tab, pane) in _panes)
         {
-            if (string.Equals(pane.Document?.FilePath, path, StringComparison.OrdinalIgnoreCase))
+            if (pane.Document?.FilePath is { } openPath &&
+                string.Equals(Path.GetFullPath(openPath), path, StringComparison.OrdinalIgnoreCase))
             {
                 Tabs.SelectedItem = tab;
-                _mru.Touch(path, MruKind.File);
-                return;
+                _mru.Touch(openPath, MruKind.File);
+                return pane;
             }
         }
-
-        var doc = new DocumentTab { FilePath = path, Content = content };
-        AddEditorTab(doc);
-        if (CurrentPane is { } newPane) await newPane.SetContentAsync(content);
-        _mru.Touch(path, MruKind.File);
+        return null;
     }
 
     private async Task OpenFolderInteractiveAsync()
@@ -521,8 +598,8 @@ public sealed partial class MainWindow : Window
 
     private async Task OpenFileAtLineAsync(string path, int lineNumber, string? query = null)
     {
-        await OpenFileFromPathAsync(path);
-        if (lineNumber > 0 && CurrentPane is { } pane)
+        var pane = await OpenFileFromPathAsync(path);
+        if (lineNumber > 0 && pane is not null)
             await pane.RevealLineAsync(lineNumber, query);
     }
 
@@ -551,7 +628,7 @@ public sealed partial class MainWindow : Window
     {
         if (Tabs.SelectedItem is TabViewItem item) await TryCloseTabAsync(item);
     }
-    private void OnExit(object sender, RoutedEventArgs e) => Close();
+    private async void OnExit(object sender, RoutedEventArgs e) => await RequestCloseAsync();
 
     private void OnSplitMode(object sender, RoutedEventArgs e)
     { ModeControl.Mode = EditorMode.Split;   OnModeChanged(EditorMode.Split); }
@@ -693,7 +770,9 @@ public sealed partial class MainWindow : Window
 
     private async void OnAbout(object sender, RoutedEventArgs e)
     {
-        var version = TryGetPackageVersionString();
+        var version = AppStorage.IsStandalone
+            ? typeof(MainWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+            : TryGetPackageVersionString();
         var body = (version is null ? "" : $"Version {version}\n\n") +
                    "A native markdown editor for Windows.\nBuilt with WinUI 3 and .NET 10.";
         await ShowMessageAsync("Markdown Studio", body);
@@ -818,37 +897,73 @@ public sealed partial class MainWindow : Window
 
     private async void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
-        // We already approved this close (re-entry from our own Close() call).
         if (_acceptingClose) return;
-        // A prompt loop is already in flight. Just cancel the duplicate.
-        if (_promptingClose) { args.Cancel = true; return; }
+        args.Cancel = true;
+        await RequestCloseAsync();
+    }
 
-        // Walk dirty tabs in tab order so the user sees them left-to-right.
-        var dirty = new List<TabViewItem>();
-        foreach (var obj in Tabs.TabItems)
-        {
-            if (obj is TabViewItem t && _panes.TryGetValue(t, out var p)
-                && p.Document?.IsDirty == true)
-                dirty.Add(t);
-        }
-        if (dirty.Count == 0) return; // nothing to prompt — let the window close
+    private async Task RequestCloseAsync()
+    {
+        if (_promptingClose || _acceptingClose) return;
 
-        args.Cancel = true;          // hold the window open while we prompt
         _promptingClose = true;
+        var hasPendingActivation = _activation.Pause();
         try
         {
+            // Do not enter a modal prompt while an open operation could
+            // still change the selected tab after an asynchronous read.
+            if (hasPendingActivation)
+            {
+                ShowDeferredCloseStatus();
+                return;
+            }
+
+            // Let the window's Closing event finish before initiating the
+            // approved Close, even when there are no dirty tabs to prompt.
+            await Task.Yield();
+
+            var dirty = new List<TabViewItem>();
+            foreach (var obj in Tabs.TabItems)
+            {
+                if (obj is TabViewItem tab && _panes.TryGetValue(tab, out var pane)
+                    && pane.Document?.IsDirty == true)
+                    dirty.Add(tab);
+            }
+
             foreach (var tab in dirty)
             {
-                if (!await TryCloseTabAsync(tab)) return; // user cancelled — abort shutdown
+                if (!await TryCloseTabAsync(tab)) return;
             }
+
+            if (!_activation.TryCommitClose())
+            {
+                ShowDeferredCloseStatus();
+                return;
+            }
+
             _acceptingClose = true;
-            Close();
+            try { Close(); }
+            catch
+            {
+                _acceptingClose = false;
+                _activation.CancelCommittedClose();
+                throw;
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.TraceError($"Markdown Studio could not close its window: {ex}");
+            StatusText.Text = "Couldn't close Markdown Studio.";
         }
         finally
         {
             _promptingClose = false;
+            if (!_acceptingClose) _activation.Resume();
         }
     }
+
+    private void ShowDeferredCloseStatus() =>
+        StatusText.Text = "An open request is pending. Close again after it has been handled.";
 
     private void Tabs_AddTabButtonClick(TabView sender, object args) => CreateBlankTab();
 

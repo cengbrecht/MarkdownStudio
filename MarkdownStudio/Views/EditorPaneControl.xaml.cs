@@ -4,6 +4,7 @@ using System.IO;
 using System.Text.Json;
 using System.Threading.Tasks;
 using MarkdownStudio.Models;
+using MarkdownStudio.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
@@ -20,6 +21,8 @@ public enum EditorLayout
 public sealed partial class EditorPaneControl : UserControl
 {
     private const string VirtualHost = "markdownstudio.app";
+    private const string EditorPage = "/editor/index.html";
+    private const string PreviewPage = "/preview/index.html";
 
     private TaskCompletionSource<bool> _editorReady = new();
     private TaskCompletionSource<bool> _previewReady = new();
@@ -53,6 +56,7 @@ public sealed partial class EditorPaneControl : UserControl
     public event Action?         SaveRequested;
     public event Action?         SaveAsRequested;
     public event Action<string>? ImagePasted;
+    internal event Action<IEnumerable<object>>? FilesDropped;
 
     // Invoked when the user pastes an image into a document that hasn't been
     // saved yet — the host is asked to drive the Save-As flow so we can place
@@ -75,8 +79,8 @@ public sealed partial class EditorPaneControl : UserControl
 
     private async Task InitializeWebViewsAsync()
     {
-        await EditorView.EnsureCoreWebView2Async();
-        await PreviewView.EnsureCoreWebView2Async();
+        await WebViewInitialization.EnsureAsync(EditorView);
+        await WebViewInitialization.EnsureAsync(PreviewView);
 
         var webRoot = Path.Combine(AppContext.BaseDirectory, "Web");
 
@@ -101,12 +105,15 @@ public sealed partial class EditorPaneControl : UserControl
         // filter only kicks in for the scrollbar / empty regions there.
         EditorView.CoreWebView2.ContextMenuRequested  += OnContextMenuRequested;
         PreviewView.CoreWebView2.ContextMenuRequested += OnContextMenuRequested;
+        EditorView.CoreWebView2.NavigationStarting += PreventFileNavigation;
+        PreviewView.CoreWebView2.NavigationStarting += PreventFileNavigation;
 
         EditorView.WebMessageReceived += OnEditorWebMessage;
         PreviewView.WebMessageReceived += OnPreviewWebMessage;
 
         var editorQueryParts = new System.Collections.Generic.List<string>
         {
+            "fileDrop=1",
             $"theme={Uri.EscapeDataString(MonacoTheme)}",
             $"size={InitialFontSize}",
             $"tab={InitialTabSize}",
@@ -118,6 +125,7 @@ public sealed partial class EditorPaneControl : UserControl
 
         var previewQueryParts = new System.Collections.Generic.List<string>
         {
+            "fileDrop=1",
             $"theme={Uri.EscapeDataString(PreviewTheme)}",
             $"pfSize={InitialPreviewFontSize}",
             $"pfLh={InitialPreviewLineHeight.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
@@ -131,11 +139,28 @@ public sealed partial class EditorPaneControl : UserControl
             previewQueryParts.Add($"pfFamily={Uri.EscapeDataString(InitialPreviewFontFamily)}");
         var previewQuery = "?" + string.Join("&", previewQueryParts);
 
-        EditorView.CoreWebView2.Navigate($"https://{VirtualHost}/editor/index.html{editorQuery}");
-        PreviewView.CoreWebView2.Navigate($"https://{VirtualHost}/preview/index.html{previewQuery}");
+        EditorView.CoreWebView2.Navigate($"https://{VirtualHost}{EditorPage}{editorQuery}");
+        PreviewView.CoreWebView2.Navigate($"https://{VirtualHost}{PreviewPage}{previewQuery}");
 
         if (Document != null && !string.IsNullOrEmpty(Document.Content))
             _initialContent = Document.Content;
+    }
+
+    private static void PreventFileNavigation(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs args)
+    {
+        if (Uri.TryCreate(args.Uri, UriKind.Absolute, out var uri) && uri.IsFile)
+            args.Cancel = true;
+    }
+
+    private void ReceiveDroppedFiles(CoreWebView2WebMessageReceivedEventArgs args, string page)
+    {
+        if (Uri.TryCreate(args.Source, UriKind.Absolute, out var source) &&
+            source.Scheme == Uri.UriSchemeHttps && source.Host == VirtualHost &&
+            source.IsDefaultPort && source.UserInfo.Length == 0 && source.AbsolutePath == page &&
+            args.AdditionalObjects is { Count: > 0 } files)
+        {
+            FilesDropped?.Invoke(files);
+        }
     }
 
     private void OnEditorWebMessage(WebView2 sender, CoreWebView2WebMessageReceivedEventArgs args)
@@ -149,6 +174,9 @@ public sealed partial class EditorPaneControl : UserControl
             {
                 case "ready":
                     _ = OnEditorReadyAsync();
+                    break;
+                case "filesDropped":
+                    ReceiveDroppedFiles(args, EditorPage);
                     break;
                 case "changed":
                     var text = root.GetProperty("text").GetString() ?? string.Empty;
@@ -208,6 +236,9 @@ public sealed partial class EditorPaneControl : UserControl
                     _previewReady.TrySetResult(true);
                     if (!string.IsNullOrEmpty(_initialContent))
                         _ = PushToPreviewAsync(_initialContent);
+                    break;
+                case "filesDropped":
+                    ReceiveDroppedFiles(args, PreviewPage);
                     break;
                 case "linkClicked":
                     var url = root.GetProperty("url").GetString();

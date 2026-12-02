@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using MarkdownStudio.Models;
-using Windows.Storage;
 
 namespace MarkdownStudio.Services;
 
@@ -115,8 +114,7 @@ public sealed class KeyboardShortcutService
 
     private void LoadOverrides()
     {
-        var raw = ApplicationData.Current.LocalSettings.Values[StorageKey] as string;
-        if (string.IsNullOrEmpty(raw)) return;
+        if (!AppStorage.TryGetValue<string>(StorageKey, out var raw) || string.IsNullOrEmpty(raw)) return;
         try
         {
             using var doc = JsonDocument.Parse(raw);
@@ -155,6 +153,6 @@ public sealed class KeyboardShortcutService
             if (chord != cmd.Default) overrides[cmd.Id] = chord.Serialize();
         }
         var json = JsonSerializer.Serialize(overrides);
-        ApplicationData.Current.LocalSettings.Values[StorageKey] = json;
+        AppStorage.SetValue(StorageKey, json);
     }
 }

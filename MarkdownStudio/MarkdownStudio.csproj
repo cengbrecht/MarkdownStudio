@@ -22,6 +22,7 @@
 
   <PropertyGroup>
     <UseWinUI>true</UseWinUI>
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <EnableMsixTooling>true</EnableMsixTooling>
     <WindowsPackageType>MSIX</WindowsPackageType>
     <Nullable>enable</Nullable>
@@ -43,6 +44,18 @@
          language-qualified resources. -->
     <DefaultLanguage>en-US</DefaultLanguage>
   </PropertyGroup>
+
+  <PropertyGroup Condition="'$(MarkdownStudioStandalone)' == 'true'">
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <ApplicationIcon>Standalone.ico</ApplicationIcon>
+    <DefineConstants>$(DefineConstants);MARKDOWNSTUDIO_STANDALONE</DefineConstants>
+  </PropertyGroup>
+
+  <Target Name="ValidateMarkdownStudioStandalone" BeforeTargets="PrepareForBuild"
+          Condition="'$(MarkdownStudioStandalone)' == 'true' and ('$(Platform)' != 'x64' or '$(RuntimeIdentifier)' != 'win-x64')">
+    <Error Text="The Markdown Studio standalone build requires Platform=x64 and RuntimeIdentifier=win-x64." />
+  </Target>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260508005" />
