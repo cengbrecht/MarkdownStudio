@@ -56,7 +56,7 @@ Updates arrive automatically through the Store.
 - **Explorer file opening.** Opening Markdown files from Explorer reuses the running window. Reopening a document selects its existing tab and preserves unsaved edits. File requests received during startup or a close prompt are queued for delivery. [Upstream PR #4](https://github.com/justinswork/MarkdownStudio/pull/4)
 - **Mermaid preview.** A diagram with a syntax error shows its own error. Successfully rendered diagrams in the same document keep their pan, zoom, and reset controls. [Upstream PR #5](https://github.com/justinswork/MarkdownStudio/pull/5)
 - **Drag and drop.** Drop one or more Markdown files from File Explorer into the window to open them as tabs. Unsupported drops report the filename when available. The next open result updates the status bar.
-- **Standalone Windows x64.** Build a self-contained ZIP or a per-user MSI. Both use the installed WebView2 Evergreen Runtime and share standalone settings under `%LOCALAPPDATA%\MarkdownStudio\Standalone`. The MSI adds a Start menu shortcut and supports in-place upgrades. [Standalone MSI build and test guide](docs/STANDALONE-MSI.md)
+- **Standalone Windows x64.** Build a self-contained ZIP or a per-user MSI. Both use the existing Markdown Studio artwork in the executable, require the installed WebView2 Evergreen Runtime, and share settings under `%LOCALAPPDATA%\MarkdownStudio\Standalone`. The MSI adds a Start menu shortcut and supports in-place upgrades. [Standalone MSI build and test guide](docs/STANDALONE-MSI.md)
 
 ### Validation still open
 
