@@ -99,6 +99,17 @@ namespace MarkdownStudio
         private static extern uint MsiGetFileVersionW(string path, StringBuilder version, ref uint versionSize,
             StringBuilder language, ref uint languageSize);
 
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern uint ExtractIconExW(string path, int index, IntPtr large, IntPtr small, uint count);
+
+        public static bool HasEmbeddedIcon(string path)
+        {
+            uint count = ExtractIconExW(path, -1, IntPtr.Zero, IntPtr.Zero, 0);
+            if (count == uint.MaxValue)
+                throw new InvalidOperationException("Unable to inspect the standalone executable icon.");
+            return count != 0;
+        }
+
         public static string[] GetFileVersion(string path)
         {
             const uint Unversioned = 1006;
@@ -456,30 +467,33 @@ try {
     $features.Add(@('Studio', 'StudioMenu'))
     $registry.Add(@('StudioMenuMarker', 1, $markerKey, 'StudioMenu', '#1', 'StudioMenu'))
 
-    # Register a separate per-user handler. Windows keeps the current default
-    # until the user chooses an app in Open with or Default apps.
-    $associationComponent = 'StudioFileAssociations'
-    $associationCode = Get-StableGuid "$upgradeCode/file-associations"
-    $progId = 'cengbrecht.MarkdownStudioStandalone.Markdown'
-    $progIdKey = "Software\Classes\$progId"
-    $capabilities = 'Software\cengbrecht\MarkdownStudioStandalone\Capabilities'
-    $fileIcon = '"[#{0}]",0' -f $exeKey
-    $openCommand = '"[#{0}]" "%1"' -f $exeKey
-    $components.Add(@($associationComponent, $associationCode, 'StandaloneDir', 260, '', 'StudioRegisteredApp'))
-    $features.Add(@('Studio', $associationComponent))
-    $registry.Add(@('StudioRegisteredApp', 1, 'Software\RegisteredApplications', $productName, $capabilities, $associationComponent))
-    $registry.Add(@('StudioAssociationName', 1, $progIdKey, '', 'Markdown Document', $associationComponent))
-    $registry.Add(@('StudioAssociationIcon', 1, "$progIdKey\DefaultIcon", '', $fileIcon, $associationComponent))
-    $registry.Add(@('StudioAssociationOpen', 1, "$progIdKey\shell\open\command", '', $openCommand, $associationComponent))
-    $registry.Add(@('StudioCapabilityName', 1, $capabilities, 'ApplicationName', $productName, $associationComponent))
-    $registry.Add(@('StudioCapabilityDescription', 1, $capabilities, 'ApplicationDescription',
-        'A native Windows editor for Markdown files.', $associationComponent))
-    $registry.Add(@('StudioCapabilityIcon', 1, $capabilities, 'ApplicationIcon', $fileIcon, $associationComponent))
-    # Keep these file types aligned with the MSIX manifest's Markdown association.
-    foreach ($extension in '.md', '.markdown', '.mdown', '.mkd', '.mdx') {
-        $suffix = $extension.Substring(1)
-        $registry.Add(@("StudioOpenWith_$suffix", 1, "Software\Classes\$extension\OpenWithProgids", $progId, '', $associationComponent))
-        $registry.Add(@("StudioCapability_$suffix", 1, "$capabilities\FileAssociations", $extension, $progId, $associationComponent))
+    $hasAssociationIcon = [MarkdownStudio.InstallerDatabase]::HasEmbeddedIcon((Join-Path $cabSource $exeKey))
+    # Older payloads without an executable icon keep their original registration.
+    if ($hasAssociationIcon) {
+        # A separate handler lets Windows retain the user's default until they choose this app.
+        $associationComponent = 'StudioFileAssociations'
+        $associationCode = Get-StableGuid "$upgradeCode/file-associations"
+        $progId = 'cengbrecht.MarkdownStudio.Standalone'
+        $progIdKey = "Software\Classes\$progId"
+        $capabilities = 'Software\cengbrecht\MarkdownStudioStandalone\Capabilities'
+        $fileIcon = '"[#{0}]",0' -f $exeKey
+        $openCommand = '"[#{0}]" "%1"' -f $exeKey
+        $components.Add(@($associationComponent, $associationCode, 'StandaloneDir', 260, '', 'StudioRegisteredApp'))
+        $features.Add(@('Studio', $associationComponent))
+        $registry.Add(@('StudioRegisteredApp', 1, 'Software\RegisteredApplications', $productName, $capabilities, $associationComponent))
+        $registry.Add(@('StudioAssociationName', 1, $progIdKey, '', 'Markdown Document', $associationComponent))
+        $registry.Add(@('StudioAssociationIcon', 1, "$progIdKey\DefaultIcon", '', $fileIcon, $associationComponent))
+        $registry.Add(@('StudioAssociationOpen', 1, "$progIdKey\shell\open\command", '', $openCommand, $associationComponent))
+        $registry.Add(@('StudioCapabilityName', 1, $capabilities, 'ApplicationName', $productName, $associationComponent))
+        $registry.Add(@('StudioCapabilityDescription', 1, $capabilities, 'ApplicationDescription',
+            'A native Windows editor for Markdown files.', $associationComponent))
+        $registry.Add(@('StudioCapabilityIcon', 1, $capabilities, 'ApplicationIcon', $fileIcon, $associationComponent))
+        # Keep these file types aligned with the MSIX manifest's Markdown association.
+        foreach ($extension in '.md', '.markdown', '.mdown', '.mkd', '.mdx') {
+            $suffix = $extension.Substring(1)
+            $registry.Add(@("StudioOpenWith_$suffix", 1, "Software\Classes\$extension\OpenWithProgids", $progId, '', $associationComponent))
+            $registry.Add(@("StudioCapability_$suffix", 1, "$capabilities\FileAssociations", $extension, $progId, $associationComponent))
+        }
     }
 
     foreach ($key in ($dirKeys.Values | Sort-Object)) {
@@ -639,6 +653,7 @@ try {
         VerifiedTables = $tables.ToArray()
         VerifiedPayloadFiles = $payload.Count
         VerifiedCabinetOrder = $true
+        MarkdownFileAssociations = $hasAssociationIcon
         VersionedPayloadFiles = @($files | Where-Object { $_[4] }).Count
         Signing = 'Unsigned'
         UpgradeTableChecks = @('Replace lower version', 'Block higher version', 'Exclude equal version')
